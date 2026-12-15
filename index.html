@@ -1,0 +1,47 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>UCC Shuttle</title><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#2E2D88"><link rel="manifest" href="manifest.json"><link rel="icon" href="icons/icon-192.png"><link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><link rel="stylesheet" href="style.css"></head><body>
+<header><img src="icons/icon-192.png" alt="UCC crest"><div><h1>UCC Shuttle</h1><p>A smarter way to move around campus.</p></div></header>
+<main>
+<div id="map" role="application" aria-label="Live shuttle map"></div>
+<div class="card"><div class="row"><span id="status" class="pill">Checking…</span><span class="mute" id="count"></span></div>
+<label for="stop">Where are you waiting?</label><select id="stop"></select>
+<div class="mute">Next shuttle arrives in</div><div class="eta" id="eta">--</div><div class="mute" id="who"></div></div>
+<div class="card"><h2>Availability</h2><div id="seats" class="mute">No shuttles on the road.</div></div>
+<div class="card"><h2>Today's schedule</h2><div id="sch"></div></div>
+<div class="card"><h2>Feedback</h2><label for="ft">About</label><select id="ft"><option>Delay</option><option>Overcrowding</option><option>Complaint</option><option>Suggestion</option><option>Rating</option></select>
+<div class="stars" id="stars"></div><textarea id="fm" rows="3" placeholder="Which stop, what time, what happened?"></textarea><button id="send">Send feedback</button> <span id="ok" class="mute" role="status"></span></div>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="config.js"></script>
+<script>
+firebase.initializeApp(FB);const db=firebase.database();
+const map=L.map("map").setView([STOPS[0].lat,STOPS[0].lng],16);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{maxZoom:19,attribution:"© OpenStreetMap contributors"}).addTo(map);
+const sel=document.getElementById("stop");STOPS.forEach((s,i)=>{sel.add(new Option(s.n,i));L.circleMarker([s.lat,s.lng],{radius:7,color:"#E34234",fillColor:"#fff",fillOpacity:1,weight:3}).addTo(map).bindTooltip(s.n)});
+map.fitBounds(L.latLngBounds(STOPS.map(s=>[s.lat,s.lng])).pad(.2));
+const busIcon=n=>L.divIcon({className:"",html:`<div style="position:relative;width:32px;height:32px;filter:drop-shadow(0 2px 2px rgba(0,0,0,.45))"><svg viewBox="0 0 48 48" width="32" height="32" aria-hidden="true"><rect x="5" y="7" width="38" height="30" rx="8" fill="#16A34A" stroke="#0B5D2A" stroke-width="3"/><rect x="10" y="12" width="28" height="11" rx="3" fill="#FDEE00"/><line x1="24" y1="12" x2="24" y2="23" stroke="#16A34A" stroke-width="2"/><circle cx="14" cy="40" r="4.5" fill="#0B5D2A"/><circle cx="34" cy="40" r="4.5" fill="#0B5D2A"/><rect x="10" y="27" width="6" height="4" rx="1.5" fill="#FDEE00"/><rect x="32" y="27" width="6" height="4" rx="1.5" fill="#FDEE00"/></svg><span style="position:absolute;top:-5px;right:-5px;background:#FDEE00;color:#0B5D2A;font:700 10px system-ui;width:16px;height:16px;border-radius:50%;display:grid;place-items:center;border:1.5px solid #0B5D2A">${n}</span></div>`,iconSize:[32,32],iconAnchor:[16,16]});
+const km=(a,b,c,d)=>{const r=Math.PI/180,x=(d-b)*r*Math.cos((a+c)*r/2),y=(c-a)*r;return 6371*Math.hypot(x,y)};
+const mk={};let data={};
+function sched(){const d=new Date(),m=d.getHours()*60+d.getMinutes(),s=SCHED[d.getDay()];const closed=m<s.o||m>=s.c,brk=s.b&&m>=s.b[0]&&m<s.b[1];
+ const deps=[];for(let t=Math.max(s.o,Math.ceil(m/s.f)*s.f);t<s.c&&deps.length<6;t+=s.f)if(!(s.b&&t>=s.b[0]&&t<s.b[1]))deps.push(fmt(t));
+ document.getElementById("sch").innerHTML=s.c===0?`<p>No shuttle service today. Service runs Monday to Friday.</p>`:`<p>Today: ${fmt(s.o)} – ${fmt(s.c)}, every ${s.f} min${s.b?`. Break ${fmt(s.b[0])} – ${fmt(s.b[1])}.`:"."}</p><p class="mute">Next departures: ${deps.join(", ")||"none today"}</p>`;return{closed,brk,s}}
+function render(){const {closed,brk,s}=sched(),now=Date.now(),i=+sel.value,st=STOPS[i];
+ const live=Object.entries(data).filter(([k,v])=>v&&v.active&&now-v.ts<120000);
+ Object.keys(mk).forEach(k=>{if(!live.find(l=>l[0]===k)){map.removeLayer(mk[k]);delete mk[k]}});
+ let best=null;live.forEach(([k,v])=>{const n=k.slice(-1).toUpperCase();if(mk[k])mk[k].setLatLng([v.lat,v.lng]);else mk[k]=L.marker([v.lat,v.lng],{icon:busIcon(n)}).addTo(map);
+  v.eta=km(v.lat,v.lng,st.lat,st.lng)*1.3/AVG_KMH*60;if((v.taken||0)<CAPACITY&&(!best||v.eta<best.eta))best={...v,n}});
+ const p=document.getElementById("status");const on=live.length>0;p.textContent=on?(brk?"Running, break period":"Shuttles running"):(closed?"Closed now":"No shuttle on the road");p.className="pill"+(on?"":" off");
+ document.getElementById("count").textContent=on?live.length+" active":"";
+ document.getElementById("eta").textContent=best?Math.max(1,Math.round(best.eta))+" min":"--";
+ document.getElementById("who").textContent=best?"Shuttle "+best.n+" (estimate from distance)":(on?"All shuttles are full":(closed?(s.c===0?"No service today":"Next service "+fmt(s.o)):"Waiting for a driver to start"));
+ document.getElementById("seats").innerHTML=on?live.map(([k,v])=>`<div class="row"><b>Shuttle ${k.slice(-1).toUpperCase()}</b><span>${(v.taken||0)>=CAPACITY?"<b style='color:var(--red)'>Full</b>":CAPACITY-(v.taken||0)+" seats free"}</span></div>`).join(""):"No shuttles on the road."}
+db.ref("shuttles").on("value",s=>{data=s.val()||{};render()});db.ref("schedule").on("value",s=>{const v=s.val();if(v)for(const k in v)SCHED[k]=Object.assign({b:null},v[k]);render()});sel.onchange=render;setInterval(render,15000);
+let rating=0;const sb=document.getElementById("stars");for(let i=1;i<=5;i++){const b=document.createElement("button");b.textContent="★";b.setAttribute("aria-label",i+" stars");b.onclick=()=>{rating=i;[...sb.children].forEach((c,j)=>c.classList.toggle("on",j<i))};sb.appendChild(b)}
+document.getElementById("send").onclick=()=>{const m=document.getElementById("fm").value.trim().slice(0,500),ok=document.getElementById("ok");if(!m&&!rating){ok.textContent="Add a rating or details first.";return}
+ db.ref("feedback").push({type:document.getElementById("ft").value,rating,message:m,ts:Date.now()}).then(()=>{ok.textContent="Thank you, feedback sent.";document.getElementById("fm").value=""}).catch(()=>ok.textContent="Could not send. Check your connection.")};
+document.addEventListener("visibilitychange",()=>document.hidden?db.goOffline():db.goOnline());
+if("serviceWorker"in navigator)navigator.serviceWorker.register("sw.js");
+</script></body></html>

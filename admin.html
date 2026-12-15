@@ -1,0 +1,31 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>UCC Shuttle Admin</title><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><link rel="stylesheet" href="style.css">
+<style>table{width:100%;border-collapse:collapse}td,th{padding:6px 4px;text-align:left;border-top:1px solid var(--line)}td input{margin:0;padding:6px}.fb{border-top:1px solid var(--line);padding:10px 0}.tag{font-weight:700;color:var(--red)}</style><link rel="manifest" href="manifest-admin.json"><link rel="icon" href="icons/icon-192.png"><link rel="apple-touch-icon" href="icons/icon-192.png"><meta name="theme-color" content="#2E2D88"></head><body>
+<header><img src="icons/icon-192.png" alt=""><div><h1>Admin</h1><p>UCC Shuttle</p></div></header><main>
+<div class="card" id="login"><h2>Admin sign in</h2><label for="em">Email</label><input id="em" type="email" autocomplete="username"><label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password"><button id="in">Sign in</button> <span id="err" class="mute" role="alert"></span></div>
+<div class="card" id="deny" hidden><h2>Not an admin yet</h2><p>You are signed in, but this account is not on the admin list. Add this ID under <b>admins</b> in the database with value <b>true</b>:</p><p><b id="uid" style="word-break:break-all"></b></p><button id="out1" class="alt">Sign out</button></div>
+<div id="panel" hidden>
+<div class="card"><div class="row"><h2>Live now</h2><button id="out" class="alt">Sign out</button></div><div id="live" class="mute">Checking…</div></div>
+<div class="card"><h2>Timetable</h2><div style="overflow-x:auto"><table id="tt"></table></div><button id="save">Save timetable</button> <span id="sm" class="mute" role="status"></span></div>
+<div class="card"><div class="row"><h2>Feedback</h2><span id="avg" class="mute"></span></div><div id="fbs"><p class="mute">No feedback yet.</p></div></div>
+</div></main>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script><script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script><script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script><script src="config.js"></script>
+<script>
+firebase.initializeApp(FB);const db=firebase.database(),$=s=>document.getElementById(s);
+const esc=t=>String(t==null?"":t).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const DAYS=[[1,"Monday"],[2,"Tuesday"],[3,"Wednesday"],[4,"Thursday"],[5,"Friday"],[6,"Saturday"],[0,"Sunday"]];
+const tm=m=>String(Math.floor(m/60)).padStart(2,"0")+":"+String(m%60).padStart(2,"0"),mins=v=>{const[a,b]=v.split(":");return +a*60+ +b};
+$("in").onclick=()=>firebase.auth().signInWithEmailAndPassword($("em").value,$("pw").value).catch(()=>$("err").textContent="Sign-in failed: check email and password.");
+$("out").onclick=$("out1").onclick=()=>firebase.auth().signOut();
+firebase.auth().onAuthStateChanged(async u=>{$("login").hidden=!!u;$("panel").hidden=true;$("deny").hidden=true;if(!u)return;
+ try{await db.ref("feedback").limitToFirst(1).once("value");start()}catch(e){$("uid").textContent=u.uid;$("deny").hidden=false}});
+function start(){$("panel").hidden=false;
+ db.ref("shuttles").on("value",s=>{const v=s.val()||{},on=Object.entries(v).filter(([k,x])=>x&&x.active&&Date.now()-x.ts<120000);
+  $("live").innerHTML=on.length?on.map(([k,x])=>`<b>Shuttle ${esc(k.slice(-1).toUpperCase())}</b>: ${x.taken||0}/${CAPACITY} passengers, updated ${Math.round((Date.now()-x.ts)/1000)}s ago`).join("<br>"):"No shuttle is sharing its location."});
+ db.ref("schedule").once("value").then(s=>{const v=s.val()||{};$("tt").innerHTML="<tr><th>Day</th><th>Off</th><th>Opens</th><th>Closes</th><th>Every (min)</th></tr>"+DAYS.map(([k,n])=>{const d=v[k]||SCHED[k];const off=d.c===0;return`<tr><td>${n}</td><td><input type="checkbox" id="of${k}" ${off?"checked":""} aria-label="${n} no service"></td><td><input type="time" id="o${k}" value="${tm(off?390:d.o)}"></td><td><input type="time" id="c${k}" value="${tm(off?1320:d.c)}"></td><td><input type="number" min="5" max="120" id="f${k}" value="${d.f}"></td></tr>`}).join("")});
+ db.ref("feedback").orderByChild("ts").on("value",s=>{const a=[];s.forEach(c=>{a.push({k:c.key,...c.val()})});a.reverse();
+  const r=a.filter(x=>x.rating);$("avg").textContent=r.length?"Average rating "+(r.reduce((t,x)=>t+x.rating,0)/r.length).toFixed(1)+" / 5 ("+r.length+" ratings)":"";
+  $("fbs").innerHTML=a.length?a.map(x=>`<div class="fb"><span class="tag">${esc(x.type)}</span> ${"★".repeat(x.rating||0)} <span class="mute">${new Date(x.ts).toLocaleString()}</span><br>${esc(x.message)||"<i>(no details)</i>"}<br><button class="alt" data-k="${esc(x.k)}" style="padding:4px 10px;font-size:.85rem">Delete</button></div>`).join(""):'<p class="mute">No feedback yet.</p>'});}
+$("fbs").onclick=e=>{const k=e.target.dataset&&e.target.dataset.k;if(k&&confirm("Delete this feedback?"))db.ref("feedback/"+k).remove()};
+$("save").onclick=()=>{const o={};DAYS.forEach(([k])=>{o[k]=$("of"+k).checked?{o:0,c:0,f:10}:{o:mins($("o"+k).value),c:mins($("c"+k).value),f:Math.max(5,+$("f"+k).value||10)}});
+ db.ref("schedule").set(o).then(()=>$("sm").textContent="Saved. Students see it now.").catch(()=>$("sm").textContent="Could not save.")};
+</script></body></html>
