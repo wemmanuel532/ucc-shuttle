@@ -1,8 +1,19 @@
 <!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>UCC Shuttle</title><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#2E2D88"><link rel="manifest" href="manifest.json"><link rel="icon" href="icons/icon-192.png"><link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="theme-color" content="#2E2D88"><link rel="manifest" href="manifest.json"><link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png"><link rel="icon" type="image/png" sizes="512x512" href="icons/icon-512.png"><link rel="shortcut icon" href="favicon.ico"><link rel="apple-touch-icon" sizes="192x192" href="icons/icon-192.png">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><link rel="stylesheet" href="style.css"></head><body>
 <header><img src="icons/icon-192.png" alt="UCC crest"><div><h1>UCC Shuttle</h1><p>A smarter way to move around campus.</p></div></header>
-<main>
+<main id="gate"><div class="card"><h2 id="gt">Sign in</h2>
+<label for="ge">Email</label><input id="ge" type="email" autocomplete="username" placeholder="yourname@stu.ucc.edu.gh">
+<label for="gp">Password</label><input id="gp" type="password" autocomplete="current-password" placeholder="At least 6 characters">
+<div id="nk" hidden><label for="gn">Nickname (optional)</label><input id="gn" maxlength="20" placeholder="What should we call you?"></div>
+<button id="gb">Sign in</button> <span id="gm" class="mute" role="alert"></span>
+<div class="mute" style="margin:6px 0;text-align:center">or</div><button id="gg" style="width:100%;background:#fff;color:#16163A;border:1px solid var(--line)"><b style="color:#4285F4">G</b>&nbsp; Continue with Google</button>
+<p><a href="#" id="tg">New here? Create an account</a> &nbsp;·&nbsp; <a href="#" id="fp">Forgot password?</a></p>
+<p class="mute">Sign in with Google to use your real name, or use any email.</p></div></main>
+<main id="app" hidden>
+<div class="card" id="hi"><div class="mute" id="hw"></div><h2 id="hg" style="margin:2px 0"></h2><div id="hq" class="mute" style="font-size:1.05rem"></div>
+<div class="row" style="margin-top:10px;justify-content:flex-start"><button id="en" style="padding:6px 12px;font-size:.85rem">Change nickname</button><button id="so" class="alt" style="padding:6px 12px;font-size:.85rem">Sign out</button></div>
+<div id="ne" hidden class="row" style="margin-top:8px"><input id="ni" maxlength="20" placeholder="Nickname" style="flex:1;margin:0" aria-label="Nickname"><button id="ns">Save</button></div></div>
 <div id="map" role="application" aria-label="Live shuttle map"></div>
 <div class="card"><div class="row"><span id="status" class="pill">Checking…</span><span class="mute" id="count"></span></div>
 <label for="stop">Where are you waiting?</label><select id="stop"></select>
@@ -15,6 +26,7 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="config.js"></script>
 <script>
 firebase.initializeApp(FB);const db=firebase.database();
@@ -38,10 +50,34 @@ function render(){const {closed,brk,s}=sched(),now=Date.now(),i=+sel.value,st=ST
  document.getElementById("eta").textContent=best?Math.max(1,Math.round(best.eta))+" min":"--";
  document.getElementById("who").textContent=best?"Shuttle "+best.n+" (estimate from distance)":(on?"All shuttles are full":(closed?(s.c===0?"No service today":"Next service "+fmt(s.o)):"Waiting for a driver to start"));
  document.getElementById("seats").innerHTML=on?live.map(([k,v])=>`<div class="row"><b>Shuttle ${k.slice(-1).toUpperCase()}</b><span>${(v.taken||0)>=CAPACITY?"<b style='color:var(--red)'>Full</b>":CAPACITY-(v.taken||0)+" seats free"}</span></div>`).join(""):"No shuttles on the road."}
-db.ref("shuttles").on("value",s=>{data=s.val()||{};render()});db.ref("schedule").on("value",s=>{const v=s.val();if(v)for(const k in v)SCHED[k]=Object.assign({b:null},v[k]);render()});sel.onchange=render;setInterval(render,15000);
+let started=false;const startData=()=>{if(started)return;started=true;db.ref("shuttles").on("value",s=>{data=s.val()||{};render()});db.ref("schedule").on("value",s=>{const v=s.val();if(v)for(const k in v)SCHED[k]=Object.assign({b:null},v[k]);render()});};sel.onchange=render;setInterval(render,15000);
 let rating=0;const sb=document.getElementById("stars");for(let i=1;i<=5;i++){const b=document.createElement("button");b.textContent="★";b.setAttribute("aria-label",i+" stars");b.onclick=()=>{rating=i;[...sb.children].forEach((c,j)=>c.classList.toggle("on",j<i))};sb.appendChild(b)}
 document.getElementById("send").onclick=()=>{const m=document.getElementById("fm").value.trim().slice(0,500),ok=document.getElementById("ok");if(!m&&!rating){ok.textContent="Add a rating or details first.";return}
- db.ref("feedback").push({type:document.getElementById("ft").value,rating,message:m,ts:Date.now()}).then(()=>{ok.textContent="Thank you, feedback sent.";document.getElementById("fm").value=""}).catch(()=>ok.textContent="Could not send. Check your connection.")};
+ db.ref("feedback").push({type:document.getElementById("ft").value,rating,message:m,name:who(),ts:Date.now()}).then(()=>{ok.textContent="Thank you, feedback sent.";document.getElementById("fm").value=""}).catch(()=>ok.textContent="Could not send. Check your connection.")};
 document.addEventListener("visibilitychange",()=>document.hidden?db.goOffline():db.goOnline());
+/* accounts */
+const REVERSE_NAME=true; // true: "emmanuel.wilson@..." shows as "Wilson Emmanuel"
+const auth=firebase.auth(),$=id=>document.getElementById(id);
+const cap=w=>w.charAt(0).toUpperCase()+w.slice(1).toLowerCase();
+const fullName=e=>{let p=(e||"").split("@")[0].split(/[._\-+\d]+/).filter(Boolean).map(cap);if(REVERSE_NAME)p.reverse();return p.join(" ")||"Student"};
+const who=()=>{const u=auth.currentUser;return u?full(u)+(nick?" ("+nick+")":""):"Student"};
+const ASK=["Where do you wanna go today?","Anywhere you wanna go?","Where are we heading today?","Where to next?","Need to get somewhere on campus?"];
+const hr=new Date().getHours(),part=hr<12?"Good morning":hr<17?"Good afternoon":"Good evening",ask=ASK[Math.floor(Math.random()*ASK.length)];
+let nick="";
+const full=u=>(u.providerData.some(p=>p.providerId==="google.com")&&u.displayName)?u.displayName:fullName(u.email);
+function greet(u){const f=full(u);$("hw").textContent="Welcome, "+f;$("hg").textContent=part+", "+(nick||f.split(" ")[0])+" 👋";$("hq").textContent=ask}
+const loadNick=u=>db.ref("users/"+u.uid+"/nickname").once("value").then(s=>{nick=s.val()||""}).catch(()=>{nick=""});
+const setNick=(uid,n)=>(n?db.ref("users/"+uid+"/nickname").set(n):db.ref("users/"+uid+"/nickname").remove()).then(()=>{nick=n||"";greet(auth.currentUser)}).catch(()=>{});
+let signup=false;const gm=t=>$("gm").textContent=t;
+const msg=e=>({"auth/invalid-email":"That email doesn't look right.","auth/email-already-in-use":"That email already has an account. Sign in instead.","auth/weak-password":"Password must be at least 6 characters.","auth/invalid-credential":"Wrong email or password.","auth/user-not-found":"No account with that email.","auth/wrong-password":"Wrong email or password.","auth/too-many-requests":"Too many tries. Wait a bit and try again.","auth/network-request-failed":"No internet connection."}[e.code]||"Something went wrong. Try again.");
+$("gg").onclick=()=>{gm("");const p=new firebase.auth.GoogleAuthProvider();auth.signInWithPopup(p).catch(x=>{if(x.code==="auth/popup-closed-by-user"||x.code==="auth/cancelled-popup-request")return;if(x.code==="auth/popup-blocked"){auth.signInWithRedirect(p);return}gm(x.code==="auth/unauthorized-domain"?"This site is not allowed yet. Ask the admin to add it in Firebase.":"Google sign-in failed. Try opening this page in Chrome, or use email instead.")})};
+$("tg").onclick=e=>{e.preventDefault();signup=!signup;$("gt").textContent=signup?"Create your account":"Sign in";$("gb").textContent=signup?"Create account":"Sign in";$("nk").hidden=!signup;$("tg").textContent=signup?"Already have an account? Sign in":"New here? Create an account";gm("")};
+$("gb").onclick=()=>{const e=$("ge").value.trim(),p=$("gp").value,n=$("gn").value.trim().slice(0,20);if(!e||!p){gm("Enter your email and password.");return}gm("");
+ (signup?auth.createUserWithEmailAndPassword(e,p).then(c=>n?setNick(c.user.uid,n):0):auth.signInWithEmailAndPassword(e,p)).catch(x=>gm(msg(x)))};
+$("fp").onclick=e=>{e.preventDefault();const m=$("ge").value.trim();if(!m){gm("Type your email above first, then tap Forgot password.");return}auth.sendPasswordResetEmail(m).then(()=>gm("Reset link sent. Check your email (and spam).")).catch(x=>gm(msg(x)))};
+$("en").onclick=()=>{$("ne").hidden=!$("ne").hidden;$("ni").value=nick};
+$("ns").onclick=()=>{const n=$("ni").value.trim().slice(0,20);setNick(auth.currentUser.uid,n).then(()=>{$("ne").hidden=true})};
+$("so").onclick=()=>auth.signOut();
+auth.onAuthStateChanged(u=>{$("gate").hidden=!!u;$("app").hidden=!u;if(!u){nick="";return}loadNick(u).then(()=>greet(u));startData();setTimeout(()=>{map.invalidateSize();map.fitBounds(L.latLngBounds(STOPS.map(s=>[s.lat,s.lng])).pad(.2));render()},60)});
 if("serviceWorker"in navigator)navigator.serviceWorker.register("sw.js");
 </script></body></html>

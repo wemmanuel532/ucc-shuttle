@@ -9,3 +9,6 @@ main{max-width:900px;margin:0 auto;padding:16px}.card{background:var(--card);bor
 select,textarea,input{width:100%;font:inherit;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);margin:4px 0 10px}
 button{font:700 1rem system-ui;background:var(--cobalt);color:#fff;border:0;border-radius:8px;padding:11px 18px;cursor:pointer}button.alt{background:var(--red)}button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--yellow)}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between}.stars button{background:none;color:var(--line);font-size:2rem;padding:0 3px}.stars .on{color:#E8B800}
+
+a{color:var(--cobalt);font-weight:700}@media(prefers-color-scheme:dark){a{color:var(--yellow)}}
+#gate{max-width:480px;margin:0 auto;padding:16px}
